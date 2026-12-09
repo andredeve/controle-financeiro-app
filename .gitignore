@@ -1,0 +1,30 @@
+# Dependências e build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Variáveis de ambiente (nunca versionar .env real)
+.env
+.env.*
+!.env.example
+
+# Netlify CLI local state
+.netlify/
+
+# Logs e cache
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
