@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import {
   AlertCircle,
   CalendarClock,
+  Camera,
   LayoutDashboard,
   ListOrdered,
   Loader2,
@@ -10,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ScanLine,
   SlidersHorizontal,
   Tags,
   Wallet,
@@ -21,6 +23,7 @@ import { CategoriesView } from './components/CategoriesView';
 import { DashboardView, type AppTab } from './components/DashboardView';
 import { MonthSelector } from './components/MonthSelector';
 import { PayInvoiceModal } from './components/PayInvoiceModal';
+import { ReceiptScannerModal } from './components/ReceiptScannerModal';
 import { SettleBillModal } from './components/SettleBillModal';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TransactionModal, type TransactionModalPreset } from './components/TransactionModal';
@@ -28,6 +31,7 @@ import { TransactionsView } from './components/TransactionsView';
 import {
   createCategory,
   createTransaction,
+  createTransactionsBatch,
   deleteCategory,
   deleteTransaction,
   duplicateRecurringBillsToNextMonth,
@@ -49,7 +53,7 @@ import type {
   Transaction,
   TransactionInput,
 } from './types/database';
-import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from './utils/dates';
+import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey, toMonthKey } from './utils/dates';
 import { computeMonthlySummary } from './utils/finance';
 
 const DEMO_SESSION_KEY = 'caixaclaro_demo_active';
@@ -93,6 +97,7 @@ export function App() {
   const [settlingBill, setSettlingBill] = useState<Transaction | null>(null);
   const [payInvoiceOpen, setPayInvoiceOpen] = useState(false);
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   // Toast
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -230,6 +235,39 @@ export function App() {
     setEditingTx(tx);
     setTxPreset(null);
     setTxModalOpen(true);
+  }
+
+  const getAccessToken = useCallback(async (): Promise<string | null> => {
+    if (!supabase) return null;
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  }, []);
+
+  async function handleConfirmScannedTransactions(items: TransactionInput[]) {
+    if (!appMode || items.length === 0) return;
+    const next = await createTransactionsBatch(appMode, items, userId);
+    setSnapshot(next);
+
+    const primaryMonth = toMonthKey(items[0].date);
+    if (primaryMonth && primaryMonth !== monthKey) {
+      setMonthKey(primaryMonth);
+    }
+
+    if (items.length === 1) {
+      const only = items[0];
+      showToast(
+        'success',
+        only.is_invoice_payment
+          ? 'Pagamento de fatura lançado via comprovante!'
+          : only.status === 'paid'
+            ? only.payment_method === 'credit'
+              ? 'Compra da nota lançada na fatura do cartão.'
+              : 'Comprovante lançado e Conta Corrente atualizada.'
+            : 'Conta da nota agendada em Contas a Pagar.',
+      );
+    } else {
+      showToast('success', `${items.length} lançamentos da nota registrados com sucesso!`);
+    }
   }
 
   async function handleSaveTransaction(payload: TransactionInput, editingId?: number) {
@@ -442,15 +480,25 @@ export function App() {
             </div>
           </div>
 
-          {/* CTA Primário */}
-          <button
-            type="button"
-            onClick={() => openNewTransaction()}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4 text-emerald-400" />
-            Novo Lançamento
-          </button>
+          {/* CTAs Primários */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => openNewTransaction()}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4 text-emerald-400" />
+              Novo Lançamento
+            </button>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-2.5 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100/70"
+            >
+              <ScanLine className="h-4 w-4 text-emerald-600" />
+              Escanear Nota (IA)
+            </button>
+          </div>
 
           {/* Navegação */}
           <nav aria-label="Menu principal" className="space-y-1">
@@ -572,6 +620,16 @@ export function App() {
 
               <button
                 type="button"
+                onClick={() => setScannerOpen(true)}
+                title="Escanear nota ou comprovante"
+                className="rounded-xl bg-emerald-600 p-2 text-white shadow-xs transition hover:bg-emerald-700 lg:hidden"
+                aria-label="Escanear nota ou comprovante"
+              >
+                <Camera className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setAccountSettingsOpen(true)}
                 className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-xs transition hover:bg-slate-50 lg:hidden"
                 aria-label="Configurar saldos e limite"
@@ -603,7 +661,7 @@ export function App() {
         </header>
 
         {/* Conteúdo */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:py-7">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-44 sm:px-6 lg:px-8 lg:pt-7 lg:pb-16">
           {loadError ? (
             <div className="mx-auto max-w-lg rounded-3xl border border-rose-200 bg-white p-6 text-center shadow-xs">
               <AlertCircle className="mx-auto h-9 w-9 text-rose-500" />
@@ -694,12 +752,12 @@ export function App() {
         </main>
       </div>
 
-      {/* Bottom Navigation Mobile (com botão central de Novo Lançamento) */}
+      {/* Bottom Navigation Mobile flutuante (posicionada acima do selo da Netlify) */}
       <nav
         aria-label="Navegação inferior"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 pt-2 backdrop-blur-md lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 px-3 lg:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-5 items-center">
+        <div className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 items-center rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
           {navItems.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -730,7 +788,7 @@ export function App() {
               type="button"
               onClick={() => openNewTransaction()}
               aria-label="Novo lançamento"
-              className="-mt-6 flex h-13 w-13 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400 shadow-lg ring-4 ring-[#f5f6f8] transition active:scale-95"
+              className="-mt-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400 shadow-lg ring-4 ring-white transition active:scale-95"
             >
               <Plus className="h-6 w-6" />
             </button>
@@ -767,6 +825,21 @@ export function App() {
             editingTransaction={editingTx}
             preset={txPreset}
             onSubmit={handleSaveTransaction}
+            onOpenScanner={() => {
+              setTxModalOpen(false);
+              setScannerOpen(true);
+            }}
+          />
+
+          <ReceiptScannerModal
+            open={scannerOpen}
+            onClose={() => setScannerOpen(false)}
+            appMode={appMode}
+            categories={snapshot.categories}
+            getAccessToken={getAccessToken}
+            onConfirmTransactions={handleConfirmScannedTransactions}
+            onSwitchToManual={() => openNewTransaction()}
+            onRequestSignIn={() => void handleSignOut()}
           />
 
           <SettleBillModal

@@ -210,6 +210,54 @@ export async function createTransaction(
   return fetchFinanceSnapshot(mode, userId);
 }
 
+export async function createTransactionsBatch(
+  mode: AppMode,
+  payloads: TransactionInput[],
+  userId?: string,
+): Promise<FinanceSnapshot> {
+  if (payloads.length === 0) {
+    return fetchFinanceSnapshot(mode, userId);
+  }
+  if (payloads.length === 1) {
+    return createTransaction(mode, payloads[0], userId);
+  }
+
+  if (mode === 'demo') {
+    let state = loadDemoState();
+    for (const payload of payloads) {
+      state = demoCreateTransaction(payload);
+    }
+    return {
+      account: state.account,
+      categories: state.categories,
+      transactions: state.transactions,
+    };
+  }
+
+  if (!userId) throw new Error('Usuário não autenticado.');
+  const client = getSupabaseClient();
+
+  const rows = payloads.map((payload) => ({
+    user_id: userId,
+    category_id: payload.category_id,
+    description: payload.description.trim(),
+    amount: payload.amount,
+    date: payload.date,
+    paid_at: payload.status === 'paid' ? (payload.paid_at ?? getTodayISO()) : null,
+    type: payload.type,
+    payment_method: payload.payment_method,
+    bill_type: payload.bill_type,
+    is_recurring: payload.is_recurring,
+    status: payload.status,
+    is_invoice_payment: Boolean(payload.is_invoice_payment),
+    notes: payload.notes?.trim() || null,
+  }));
+
+  const { error } = await client.from('transactions').insert(rows);
+  if (error) throw mapSupabaseError(error);
+  return fetchFinanceSnapshot(mode, userId);
+}
+
 export async function updateTransaction(
   mode: AppMode,
   id: number,

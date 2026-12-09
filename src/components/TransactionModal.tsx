@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Camera,
   CheckCircle2,
   Clock,
   CreditCard,
   Loader2,
   Repeat,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
 import type {
@@ -38,6 +40,7 @@ interface TransactionModalProps {
   editingTransaction: Transaction | null;
   preset?: TransactionModalPreset | null;
   onSubmit: (payload: TransactionInput, editingId?: number) => Promise<void>;
+  onOpenScanner?: () => void;
 }
 
 export function TransactionModal({
@@ -48,6 +51,7 @@ export function TransactionModal({
   editingTransaction,
   preset,
   onSubmit,
+  onOpenScanner,
 }: TransactionModalProps) {
   const [type, setType] = useState<TransactionType>('expense');
   const [description, setDescription] = useState('');
@@ -211,6 +215,30 @@ export function TransactionModal({
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700">
             {error}
           </div>
+        )}
+
+        {/* Atalho para escanear nota fiscal / comprovante com IA */}
+        {!editingTransaction && onOpenScanner && (
+          <button
+            type="button"
+            onClick={onOpenScanner}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                <Camera className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-bold text-emerald-950">
+                  Escanear nota fiscal ou comprovante
+                </span>
+                <span className="block truncate text-[11px] text-emerald-700">
+                  Tire foto, envie PDF ou cole print de PIX com IA
+                </span>
+              </span>
+            </span>
+            <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" />
+          </button>
         )}
 
         {/* Tipo: Despesa vs Receita */}
